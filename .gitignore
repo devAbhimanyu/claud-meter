@@ -1,0 +1,8 @@
+.build/
+build/
+.DS_Store
+*.xcodeproj
+.swiftpm/
+
+# Machine-local Claude Code permission grants, not project config.
+.claude/settings.local.json
