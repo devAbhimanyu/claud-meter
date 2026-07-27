@@ -188,6 +188,13 @@ public actor UsageFetcher {
 
     public init() {}
 
+    /// After an account switch the cached token belongs to the OLD account and
+    /// would silently report its usage until expiry — drop it so the next fetch
+    /// re-reads the keychain.
+    public func invalidateCachedToken() {
+        cachedToken = nil
+    }
+
     public func fetch() async throws -> UsageSnapshot {
         if cachedToken == nil || cachedToken?.isExpired == true {
             cachedToken = try tokenProvider.readToken()

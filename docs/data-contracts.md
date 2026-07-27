@@ -1,6 +1,6 @@
 # Data contracts
 
-ClaudeMeter depends on three external shapes it does not own. All three are **undocumented or internal to Claude Code** and can change without notice, so each is decoded defensively and each has a re-verification command. When something breaks, start here.
+ClaudeMeter depends on four external shapes it does not own. All four are **undocumented or internal to Claude Code** and can change without notice, so each is decoded defensively and each has a re-verification command. When something breaks, start here.
 
 For how these feed the app, see [`architecture.md`](architecture.md).
 
@@ -74,6 +74,8 @@ The OAuth token Claude Code stores after login.
 
 Consumed by `KeychainTokenProvider.readToken()`. `expiresAt` is converted to a `Date` and used to pre-emptively re-read the token before issuing a request.
 
+**Since the multi-account feature this item is also *written*** — an account switch replaces its payload with a stored snapshot via `security -i` + `add-generic-password -U` (`KeychainStore.writePassword`), and per-account snapshots of the whole blob live under `ClaudeMeter-account-<accountUuid>`. The blob stays opaque either way: it is copied, never parsed beyond what `readToken()` already did. See `docs/adr/0002-account-switching-writes-credentials.md`.
+
 ### Why it's read via the `security` CLI
 
 `readToken()` shells out to `/usr/bin/security find-generic-password -s "Claude Code-credentials" -w` rather than calling `SecItemCopyMatching`. **Do not "modernize" this to the Security framework API.** The app is ad-hoc code-signed and re-signed on every `bundle.sh` run, which changes its code identity — with the framework API, macOS treats each rebuild as a new app and re-prompts for Keychain access. The Apple-signed `security` binary already holds the user's "Always Allow" grant, so shelling out to it is prompt-free across rebuilds.
@@ -143,3 +145,22 @@ tail -1 "$(ls -t ~/.claude/projects/*/*.jsonl | head -1)" | python3 -m json.tool
 ```
 
 If today's numbers look wrong, confirm the `usage` sub-shape above still holds (Claude Code has changed these keys before) and check the `ScannerAndPricingTests` fixtures in `Sources/ClaudeMeterTestRunner/`.
+
+---
+
+## 4. `~/.claude.json` — account identity
+
+Claude Code's main config file; ClaudeMeter reads exactly one key from it.
+
+- **Location:** `~/.claude.json` (large — project histories live in it too).
+- **Field consumed:** `oauthAccount` → `accountUuid`, `emailAddress`, `displayName?`, `organizationName?`.
+- **Read by:** `ClaudeConfigReader.currentIdentity()` in `Sources/ClaudeMeterCore/Accounts.swift`, once per poll, to auto-register accounts and mark which one is active.
+- **Never written.** Claude Code rewrites this file frequently; a concurrent write from ClaudeMeter could lose its state (see `docs/adr/0002`). Consequence: after a ClaudeMeter account switch this identity is **stale** until the user's next `/login` — which is why capture attribution goes through `SwitchOverride` (Core, `Accounts.swift`) instead of trusting this field unconditionally.
+
+### Re-verify
+
+```sh
+python3 -c "import json; print(json.load(open('$HOME/.claude.json'))['oauthAccount'])"
+```
+
+If `oauthAccount` is missing or renamed, auto-capture silently stops registering accounts (the roster freezes but nothing breaks); update `AccountIdentity`/`ClaudeConfigReader` and the `claude-config.json` fixture together.
