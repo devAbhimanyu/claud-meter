@@ -34,6 +34,7 @@ struct TestMain {
             severityTests(&t)
             pricingTests(&t)
             try await scannerTests(&t)
+            try await accountTests(&t)
         } catch {
             t.fail("unexpected error thrown: \(error)")
         }

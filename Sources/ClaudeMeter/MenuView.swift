@@ -60,7 +60,6 @@ struct MenuView: View {
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
-            TodaySummarySection()
         } else if let error = state.lastErrorDescription {
             Label(error, systemImage: "exclamationmark.triangle")
                 .foregroundStyle(.secondary)
@@ -70,6 +69,12 @@ struct MenuView: View {
                 ProgressView().controlSize(.small)
                 Text("Connecting…").foregroundStyle(.secondary)
             }
+        }
+        // Outside the snapshot branch: switching back must stay possible even
+        // while disconnected or right after a failed switch.
+        AccountsSection()
+        if state.snapshot != nil {
+            TodaySummarySection()
         }
     }
 
@@ -138,7 +143,9 @@ struct TodaySummarySection: View {
         if let summary = state.todaySummary, !summary.isEmpty {
             Divider()
             HStack(alignment: .firstTextBaseline) {
-                Text("Today")
+                // Transcript lines carry no account id, so with several
+                // accounts the local numbers are inherently mixed.
+                Text(state.roster.accounts.count > 1 ? "Today (all accounts)" : "Today")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 Text("local transcripts · est. API cost")

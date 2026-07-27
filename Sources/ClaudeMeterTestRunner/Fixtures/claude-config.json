@@ -1,0 +1,36 @@
+{
+    "installMethod": "brew",
+    "autoUpdates": true,
+    "tipsHistory": {
+        "new-user-warmup": 1,
+        "shift-enter": 12
+    },
+    "projects": {
+        "/Users/someone/Documents/example-project": {
+            "allowedTools": [],
+            "history": [
+                { "display": "run the build", "pastedContents": {} },
+                { "display": "fix the tests", "pastedContents": {} }
+            ],
+            "exampleFiles": ["main.swift", "app.swift"],
+            "hasTrustDialogAccepted": true
+        }
+    },
+    "numStartups": 42,
+    "firstStartTime": "2026-01-05T09:00:00.000Z",
+    "oauthAccount": {
+        "accountUuid": "abc12345-6789-4def-9012-3456789abcde",
+        "emailAddress": "person@example.com",
+        "organizationUuid": "fedcba98-7654-4321-abcd-ef0123456789",
+        "hasExtraUsageEnabled": true,
+        "billingType": "stripe_subscription",
+        "accountCreatedAt": "2025-03-01T00:00:00.000Z",
+        "seatTier": "pro",
+        "displayName": "Test Person",
+        "organizationRole": "admin",
+        "organizationName": "Example Org",
+        "userRateLimitTier": "default_pro"
+    },
+    "cachedChangelog": "lots of text",
+    "fallbackAvailableWarningThreshold": 0.5
+}

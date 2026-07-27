@@ -21,8 +21,21 @@ final class AppState: ObservableObject {
         }
     }
 
+    // Multi-account switching (see docs/adr/0002).
+    @Published private(set) var roster: AccountRoster
+    @Published private(set) var activeAccountUuid: String?
+    @Published private(set) var switchInProgress = false
+    @Published private(set) var switchErrorDescription: String?
+    /// Set when a switch completes, so an .unauthorized right after can be
+    /// explained as the switched-to account's snapshot being dead.
+    private var lastSwitchAt: Date?
+    private var lastSwitchEmail: String?
+
     /// Set by PollScheduler; MenuView calls it on open and via the Refresh button.
     var requestRefresh: (@MainActor () -> Void)?
+    /// Set by PollScheduler; AccountsSection calls these.
+    var requestSwitch: (@MainActor (String) -> Void)?
+    var requestRemoveAccount: (@MainActor (String) -> Void)?
 
     /// After this long without a successful fetch, showing severity colors would
     /// be lying — the icon goes gray instead.
@@ -30,6 +43,8 @@ final class AppState: ObservableObject {
 
     init() {
         settings = AppSettings.load()
+        // Persisted roster renders instantly; the first poll refreshes it.
+        roster = AccountRoster.load()
     }
 
     var iconImage: NSImage { IconRenderer.image(for: iconState) }
@@ -64,8 +79,62 @@ final class AppState: ObservableObject {
     }
 
     func applyFailure(_ error: UsageFetchError) {
-        lastErrorDescription = Self.describe(error)
+        // A 401 right after a switch means the restored snapshot is dead —
+        // point at the fix rather than the generic "token expired" line.
+        if case .unauthorized = error,
+           let lastSwitchAt, Date().timeIntervalSince(lastSwitchAt) < 120 {
+            let account = lastSwitchEmail ?? "the new account"
+            lastErrorDescription = "Switched to \(account), but its saved token was rejected — run claude and /login for that account; ClaudeMeter will re-capture it."
+        } else {
+            lastErrorDescription = Self.describe(error)
+        }
         recomputeIcon()
+    }
+
+    // MARK: Accounts
+
+    func applyAccounts(_ newRoster: AccountRoster, active: String?) {
+        roster = newRoster
+        // Capture returns nil when ~/.claude.json is unreadable; keep the last
+        // known active account rather than flickering the UI.
+        if active != nil { activeAccountUuid = active }
+    }
+
+    func beginSwitch(to accountUuid: String) {
+        switchInProgress = true
+        switchErrorDescription = nil
+        lastSwitchEmail = roster.account(uuid: accountUuid)?.identity.emailAddress
+    }
+
+    func finishSwitch(roster newRoster: AccountRoster, active: String) {
+        roster = newRoster
+        activeAccountUuid = active
+        switchInProgress = false
+        lastSwitchAt = Date()
+        // The displayed snapshot belongs to the previous account; drop it so
+        // the UI shows "Connecting…" until the forced poll lands, instead of
+        // the old account's bars under the new account's name.
+        snapshot = nil
+        lastSuccessAt = nil
+        recomputeIcon()
+    }
+
+    func failSwitch(_ description: String) {
+        switchInProgress = false
+        switchErrorDescription = description
+    }
+
+    static func describe(_ error: AccountSwitchError) -> String {
+        switch error {
+        case .unknownAccount:
+            return "That account is no longer in the roster."
+        case .snapshotMissing:
+            return "No stored credentials for this account — sign into it once with /login and ClaudeMeter will re-capture it."
+        case .writeVerificationFailed:
+            return "Switch failed: the keychain write did not verify. Credentials are unchanged or fully replaced — check with /usage in Claude Code."
+        case .keychain(let message):
+            return "Switch failed: \(message)"
+        }
     }
 
     private func recomputeIcon() {

@@ -49,6 +49,8 @@ Exactly one component fetches; everything else reads.
 
 `PollScheduler.startIfNeeded()` installs `AppState.requestRefresh` — a `@MainActor` closure — so the UI can trigger an immediate poll without holding a reference to the scheduler. The views never call the network or the scanner directly; they only read `@Published` properties on `AppState`.
 
+**Accounts (since the multi-account feature):** each tick also calls `AccountManager.captureCurrent()` (actor, `Sources/ClaudeMeterCore/Accounts.swift`), which reads `oauthAccount` from `~/.claude.json`, auto-registers the logged-in account, and re-snapshots its credential blob into `ClaudeMeter-account-<uuid>`; results land in `AppState.applyAccounts(_:active:)` and render as the dropdown's `AccountsSection`. `requestSwitch`/`requestRemoveAccount` closures are installed alongside `requestRefresh`; a switch writes the stored snapshot back into `Claude Code-credentials` (via `KeychainStore`, secrets over stdin — never argv), invalidates `UsageFetcher`'s cached token, and forces a poll. This is the one place the app *writes* Claude Code state — scope and reasoning in `docs/adr/0002-account-switching-writes-credentials.md`.
+
 ## The icon is a pure function of state
 
 There is no notification logic, no crossing detection, and no timer that watches thresholds. `AppState.recomputeIcon()` is called whenever inputs change (new snapshot, settings edit, or the debug override) and derives the icon in one shot:
