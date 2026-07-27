@@ -70,8 +70,40 @@ struct AccountsSection: View {
         .font(.callout)
     }
 
+    /// Confirmations are INLINE row swaps, never confirmationDialog/.alert:
+    /// modal buttons inside a .window-style MenuBarExtra panel do not deliver
+    /// their actions (the panel resigns key and tears down first) — verified
+    /// by instrumentation on 2026-07-27: row-tap logs, confirm-action never does.
+    @ViewBuilder
     private func inactiveRow(_ account: KnownAccount) -> some View {
+        if pendingSwitchUuid == account.id {
+            inlineConfirm(
+                warning: "Claude appears to be running — a session may switch back or sign out mid-task.",
+                actionLabel: "Switch anyway"
+            ) {
+                pendingSwitchUuid = nil
+                state.requestSwitch?(account.id)
+            } onCancel: {
+                pendingSwitchUuid = nil
+            }
+        } else if pendingRemoveUuid == account.id {
+            inlineConfirm(
+                warning: "Remove \(account.identity.emailAddress)? Its stored credential snapshot will be deleted from the keychain.",
+                actionLabel: "Remove"
+            ) {
+                pendingRemoveUuid = nil
+                state.requestRemoveAccount?(account.id)
+            } onCancel: {
+                pendingRemoveUuid = nil
+            }
+        } else {
+            accountButton(account)
+        }
+    }
+
+    private func accountButton(_ account: KnownAccount) -> some View {
         Button {
+            pendingRemoveUuid = nil
             if claudeAppearsRunning() {
                 pendingSwitchUuid = account.id
             } else {
@@ -102,35 +134,32 @@ struct AccountsSection: View {
         .help("Switch Claude Code to \(account.identity.emailAddress)")
         .contextMenu {
             Button("Remove account…", role: .destructive) {
+                pendingSwitchUuid = nil
                 pendingRemoveUuid = account.id
             }
         }
-        .confirmationDialog(
-            "Claude appears to be running — switching accounts can sign the session out mid-task, and a running session may switch back automatically.",
-            isPresented: Binding(
-                get: { pendingSwitchUuid == account.id },
-                set: { if !$0 { pendingSwitchUuid = nil } }
-            )
-        ) {
-            Button("Switch anyway", role: .destructive) {
-                pendingSwitchUuid = nil
-                state.requestSwitch?(account.id)
+    }
+
+    private func inlineConfirm(
+        warning: String,
+        actionLabel: String,
+        onConfirm: @escaping () -> Void,
+        onCancel: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(warning, systemImage: "exclamationmark.triangle")
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button(actionLabel, action: onConfirm)
+                    .font(.caption)
+                    .tint(.red)
+                Button("Cancel", action: onCancel)
+                    .font(.caption)
             }
-            Button("Cancel", role: .cancel) { pendingSwitchUuid = nil }
         }
-        .confirmationDialog(
-            "Remove \(account.identity.emailAddress)? Its stored credential snapshot will be deleted from the keychain.",
-            isPresented: Binding(
-                get: { pendingRemoveUuid == account.id },
-                set: { if !$0 { pendingRemoveUuid = nil } }
-            )
-        ) {
-            Button("Remove", role: .destructive) {
-                pendingRemoveUuid = nil
-                state.requestRemoveAccount?(account.id)
-            }
-            Button("Cancel", role: .cancel) { pendingRemoveUuid = nil }
-        }
+        .padding(.vertical, 2)
     }
 
     private func lastKnownCaption(_ account: KnownAccount) -> String {
