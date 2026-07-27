@@ -25,6 +25,7 @@ final class PollScheduler: ObservableObject {
         appState.requestSwitch = { [weak self] accountUuid in
             self?.performSwitch(to: accountUuid)
         }
+        appState.requestCapture = { [weak self] in self?.captureNow() }
         appState.requestRemoveAccount = { [weak self] accountUuid in
             self?.performRemove(of: accountUuid)
         }
@@ -60,6 +61,9 @@ final class PollScheduler: ObservableObject {
         // credential snapshot with the newest rotated tokens.
         let capture = await accountManager.captureCurrent()
         appState.applyAccounts(capture.roster, active: capture.activeAccountUuid)
+        if capture.revertedByLiveSession {
+            appState.noteSwitchReverted(toActive: capture.activeAccountUuid)
+        }
         do {
             let snapshot = try await fetcher.fetch()
             appState.applySuccess(snapshot)
@@ -71,6 +75,16 @@ final class PollScheduler: ObservableObject {
             appState.applyFailure(error)
         } catch {
             appState.applyFailure(.network(String(describing: error)))
+        }
+    }
+
+    /// Capture-only tick: registers/refreshes accounts without touching the
+    /// usage endpoint. The add-account popover polls this every few seconds —
+    /// keychain + file reads are free, hitting the undocumented API isn't.
+    func captureNow() {
+        Task {
+            let capture = await accountManager.captureCurrent()
+            appState.applyAccounts(capture.roster, active: capture.activeAccountUuid)
         }
     }
 

@@ -36,6 +36,9 @@ final class AppState: ObservableObject {
     /// Set by PollScheduler; AccountsSection calls these.
     var requestSwitch: (@MainActor (String) -> Void)?
     var requestRemoveAccount: (@MainActor (String) -> Void)?
+    /// Capture-only refresh (no usage fetch) — the add-account popover's
+    /// fast detection loop.
+    var requestCapture: (@MainActor () -> Void)?
 
     /// After this long without a successful fetch, showing severity colors would
     /// be lying — the icon goes gray instead.
@@ -122,6 +125,13 @@ final class AppState: ObservableObject {
     func failSwitch(_ description: String) {
         switchInProgress = false
         switchErrorDescription = description
+    }
+
+    /// A running claude session rewrote the credential slot, undoing our
+    /// switch (see SwitchOverride in Core). Tell the user what happened.
+    func noteSwitchReverted(toActive uuid: String?) {
+        let who = uuid.flatMap { roster.account(uuid: $0)?.identity.emailAddress } ?? "the previous account"
+        switchErrorDescription = "A running Claude session switched back to \(who). Quit it (or let it idle) and switch again."
     }
 
     static func describe(_ error: AccountSwitchError) -> String {

@@ -155,7 +155,7 @@ Claude Code's main config file; ClaudeMeter reads exactly one key from it.
 - **Location:** `~/.claude.json` (large — project histories live in it too).
 - **Field consumed:** `oauthAccount` → `accountUuid`, `emailAddress`, `displayName?`, `organizationName?`.
 - **Read by:** `ClaudeConfigReader.currentIdentity()` in `Sources/ClaudeMeterCore/Accounts.swift`, once per poll, to auto-register accounts and mark which one is active.
-- **Never written.** Claude Code rewrites this file frequently; a concurrent write from ClaudeMeter could lose its state (see `docs/adr/0002`). Consequence: after a ClaudeMeter account switch, the identity shown *by Claude Code* may be stale until Claude Code next syncs it.
+- **Never written.** Claude Code rewrites this file frequently; a concurrent write from ClaudeMeter could lose its state (see `docs/adr/0002`). Consequence: after a ClaudeMeter account switch this identity is **stale** until the user's next `/login` — which is why capture attribution goes through `SwitchOverride` (Core, `Accounts.swift`) instead of trusting this field unconditionally.
 
 ### Re-verify
 

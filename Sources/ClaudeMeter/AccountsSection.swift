@@ -9,6 +9,7 @@ struct AccountsSection: View {
     @EnvironmentObject private var state: AppState
     @State private var pendingSwitchUuid: String?
     @State private var pendingRemoveUuid: String?
+    @State private var showingAddPopover = false
 
     var body: some View {
         if !state.roster.accounts.isEmpty {
@@ -22,11 +23,29 @@ struct AccountsSection: View {
                     inactiveRow(account)
                 }
             }
+            addAccountRow
             if let error = state.switchErrorDescription {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
+        }
+    }
+
+    private var addAccountRow: some View {
+        Button {
+            showingAddPopover = true
+        } label: {
+            Label("Add account…", systemImage: "plus")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Sign into another Claude account and register it here")
+        .popover(isPresented: $showingAddPopover, arrowEdge: .trailing) {
+            AddAccountPopover()
+                .environmentObject(state)
         }
     }
 
@@ -87,7 +106,7 @@ struct AccountsSection: View {
             }
         }
         .confirmationDialog(
-            "Claude appears to be running — switching accounts while a session is active can sign it out mid-task.",
+            "Claude appears to be running — switching accounts can sign the session out mid-task, and a running session may switch back automatically.",
             isPresented: Binding(
                 get: { pendingSwitchUuid == account.id },
                 set: { if !$0 { pendingSwitchUuid = nil } }
@@ -137,5 +156,66 @@ struct AccountsSection: View {
         if ClaudeProcessDetector().claudeCLILikelyRunning() { return true }
         return !NSRunningApplication.runningApplications(
             withBundleIdentifier: "com.anthropic.claudefordesktop").isEmpty
+    }
+}
+
+/// Guides the /login flow — ClaudeMeter cannot log in itself; it detects the
+/// result via auto-capture. Polls a capture-only refresh (never the usage
+/// endpoint) while open, and closes itself once a different account becomes
+/// active.
+struct AddAccountPopover: View {
+    @EnvironmentObject private var state: AppState
+    @Environment(\.dismiss) private var dismiss
+    @State private var uuidAtOpen: String?
+    @State private var addedEmail: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let addedEmail {
+                Label("Added \(addedEmail)", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                    .font(.callout)
+            } else {
+                Text("Sign into the other account with Claude Code — run `claude`, then `/login`. ClaudeMeter detects and saves it automatically.")
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Your current account's credentials are already stored.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 10) {
+                    Button("Open Terminal") { openTerminal() }
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("Waiting for login…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 280)
+        .onAppear { uuidAtOpen = state.activeAccountUuid }
+        .task {
+            while !Task.isCancelled && addedEmail == nil {
+                state.requestCapture?()
+                // A /login writes both the keychain and ~/.claude.json, so a
+                // change of the config-derived active uuid IS the signal.
+                if let uuid = state.activeAccountUuid, uuid != uuidAtOpen {
+                    addedEmail = state.roster.account(uuid: uuid)?.identity.emailAddress ?? "account"
+                    state.requestRefresh?()  // full poll: bars + icon for the new account
+                    try? await Task.sleep(for: .seconds(1.5))
+                    dismiss()
+                    break
+                }
+                try? await Task.sleep(for: .seconds(4))
+            }
+        }
+    }
+
+    private func openTerminal() {
+        guard let url = NSWorkspace.shared.urlForApplication(
+            withBundleIdentifier: "com.apple.Terminal") else { return }
+        NSWorkspace.shared.openApplication(at: url, configuration: .init())
     }
 }
